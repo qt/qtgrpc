@@ -21,5 +21,6 @@ target_link_libraries(grpc_mock_server
     PUBLIC
         WrapProtobuf::WrapLibProtobuf
         WrapgRPC::WrapLibgRPC
+        Qt::Test
 )
 
