@@ -21,3 +21,8 @@ target_link_libraries(QtProtocCommon
 target_include_directories(QtProtocCommon PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
 )
+
+# Qt drops /EH from CMAKE_CXX_FLAGS and restores it only for its own targets.
+if(MSVC)
+    target_compile_options(QtProtocCommon PRIVATE /EHsc)
+endif()

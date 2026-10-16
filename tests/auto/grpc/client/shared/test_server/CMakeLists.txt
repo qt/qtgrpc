@@ -129,6 +129,12 @@ target_link_libraries(grpc_testserverrunner
         Qt6::Core
 )
 
+# Qt drops /EH from CMAKE_CXX_FLAGS and restores it only for its own targets.
+if(MSVC)
+    target_compile_options(grpc_testserverrunner_gen PRIVATE /EHsc)
+    target_compile_options(grpc_testserverrunner PRIVATE /EHsc)
+endif()
+
 if(EXISTS "${certificates_output_dir}/key.pem" AND
    EXISTS "${certificates_output_dir}/cert.pem")
     set_source_files_properties("${certificates_output_dir}/cert.pem"

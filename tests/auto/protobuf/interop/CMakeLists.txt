@@ -63,6 +63,11 @@ add_library(tst_protobuf_interop_reference STATIC ${generated_files})
 target_include_directories(tst_protobuf_interop_reference PRIVATE "${out_dir}")
 target_link_libraries(tst_protobuf_interop_reference PRIVATE protobuf::libprotobuf)
 
+# Qt drops /EH from CMAKE_CXX_FLAGS and restores it only for its own targets.
+if(MSVC)
+    target_compile_options(tst_protobuf_interop_reference PRIVATE /EHsc)
+endif()
+
 # protoc and qtprotobufgen derive the same C++ names from a .proto. Without a
 # distinct namespace both define the same symbols and the linker binds calls to
 # whichever it sees first.
