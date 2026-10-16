@@ -45,5 +45,10 @@ target_link_libraries(grpc_mock_server
         Qt::Test
 )
 
+# Qt drops /EH from CMAKE_CXX_FLAGS and restores it only for its own targets.
+if(MSVC)
+    target_compile_options(grpc_mock_server PRIVATE /EHsc)
+endif()
+
 # Note the qt_internal_skip_sanitizer() above when removing.
 qt_internal_skip_linking_sanitizer()
