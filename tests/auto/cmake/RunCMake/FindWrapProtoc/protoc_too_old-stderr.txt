@@ -1,0 +1,1 @@
+At least version 3\.2 of 'protoc' is required, but version 3\.1\.0 was found.*/fake_protoc/bin/protoc

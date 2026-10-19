@@ -1,9 +1,12 @@
 # Copyright (C) 2022 The Qt Company Ltd.
 # SPDX-License-Identifier: BSD-3-Clause
 
+set(QT_PROTOBUF_MIN_VERSION "3.2")
+
 set(CMAKE_FIND_PACKAGE_PREFER_CONFIG_save "${CMAKE_FIND_PACKAGE_PREFER_CONFIG}")
 set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)
 
+# Pass no version: protobuf's package version file rejects requests for another major version.
 qt_find_package(protobuf
     MODULE_NAME global
     NAMES protobuf Protobuf
@@ -23,7 +26,7 @@ set(CMAKE_FIND_PACKAGE_PREFER_CONFIG "${CMAKE_FIND_PACKAGE_PREFER_CONFIG_save}")
 if(TARGET WrapProtoc::WrapProtoc)
     qt_internal_disable_find_package_global_promotion(WrapProtoc::WrapProtoc)
 endif()
-qt_find_package(WrapProtoc
+qt_find_package(WrapProtoc ${QT_PROTOBUF_MIN_VERSION}
     PROVIDED_TARGETS WrapProtoc::WrapProtoc
     MODULE_NAME global
 )
@@ -48,6 +51,11 @@ qt_config_compile_test(libprotoc
         protobuf::libprotobuf
     CODE
 "#include <google/protobuf/compiler/plugin.h>
+#include <google/protobuf/stubs/common.h>
+
+#if GOOGLE_PROTOBUF_VERSION < 3002000
+#  error protobuf is too old
+#endif
 
 int main(void)
 {
@@ -105,6 +113,19 @@ qt_feature("protobuf-unsafe-registry" PRIVATE
     PURPOSE "Allows lock-free registry access for custom serializers"
     AUTODETECT FALSE
 )
+
+if(protobuf_FOUND)
+    set(protobuf_found_version "${protobuf_VERSION}")
+elseif(Protobuf_FOUND)
+    set(protobuf_found_version "${Protobuf_VERSION}")
+endif()
+if(protobuf_found_version AND protobuf_found_version VERSION_LESS QT_PROTOBUF_MIN_VERSION)
+    qt_configure_add_report_entry(
+        TYPE WARNING
+        MESSAGE "protobuf ${protobuf_found_version} is older than ${QT_PROTOBUF_MIN_VERSION}, the \
+minimum version supported by the Qt Protobuf and Qt GRPC generators. The generators are disabled."
+    )
+endif()
 
 qt_configure_add_summary_section(NAME "Qt Protobuf")
 qt_configure_add_summary_entry(ARGS "protobuf-qtcoretypes")

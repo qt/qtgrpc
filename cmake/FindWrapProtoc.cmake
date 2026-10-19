@@ -27,7 +27,9 @@ if(NOT CMAKE_CROSSCOMPILING)
     # gives this possibility.
     set(__WrapProtoc_CMAKE_FIND_PACKAGE_PREFER_CONFIG_save ${CMAKE_FIND_PACKAGE_PREFER_CONFIG})
     set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)
-    find_package(protobuf ${WrapProtoc_FIND_VERSION} NAMES protobuf Protobuf ${__WrapProtoc_find_package_args})
+    # Pass no version: protobuf's package version file rejects requests for another major
+    # version. The version of protoc is checked below.
+    find_package(protobuf NAMES protobuf Protobuf ${__WrapProtoc_find_package_args})
     if(NOT protobuf_FOUND)
         find_package(Protobuf ${__WrapProtoc_find_package_args})
     endif()
@@ -72,7 +74,36 @@ if(NOT __WrapProtoc_protoc_imported_location)
     )
 endif()
 
-if(__WrapProtoc_protoc_imported_location)
+set(__WrapProtoc_version_too_old FALSE)
+if(__WrapProtoc_protoc_imported_location AND WrapProtoc_FIND_VERSION)
+    if(NOT __WrapProtoc_protoc_imported_location STREQUAL __WrapProtoc_cached_protoc_location)
+        # Ask protoc itself, the protobuf package found above may be absent or belong to the target.
+        execute_process(COMMAND "${__WrapProtoc_protoc_imported_location}" --version
+            OUTPUT_VARIABLE __WrapProtoc_version_output
+            ERROR_QUIET
+        )
+        set(__WrapProtoc_protoc_version "")
+        if(__WrapProtoc_version_output MATCHES "libprotoc ([0-9.]+)")
+            set(__WrapProtoc_protoc_version "${CMAKE_MATCH_1}")
+        endif()
+        set(__WrapProtoc_cached_protoc_location "${__WrapProtoc_protoc_imported_location}"
+            CACHE INTERNAL "")
+        set(__WrapProtoc_cached_protoc_version "${__WrapProtoc_protoc_version}" CACHE INTERNAL "")
+        unset(__WrapProtoc_version_output)
+        unset(__WrapProtoc_protoc_version)
+    endif()
+    if(__WrapProtoc_cached_protoc_version
+            AND __WrapProtoc_cached_protoc_version VERSION_LESS WrapProtoc_FIND_VERSION)
+        set(__WrapProtoc_version_too_old TRUE)
+        if(NOT WrapProtoc_FIND_QUIETLY)
+            message(WARNING "At least version ${WrapProtoc_FIND_VERSION} of 'protoc' is required,"
+                " but version ${__WrapProtoc_cached_protoc_version} was found at"
+                " ${__WrapProtoc_protoc_imported_location}")
+        endif()
+    endif()
+endif()
+
+if(__WrapProtoc_protoc_imported_location AND NOT __WrapProtoc_version_too_old)
     add_executable(WrapProtoc::WrapProtoc IMPORTED)
     if(protobuf_VERSION)
         set(__WrapProtoc_version_var protobuf_VERSION)
@@ -87,7 +118,7 @@ if(__WrapProtoc_protoc_imported_location)
     set(WrapProtoc_FOUND TRUE)
 endif()
 
-if(NOT WrapProtoc_FOUND)
+if(NOT WrapProtoc_FOUND AND NOT __WrapProtoc_version_too_old)
     if(NOT WrapProtoc_FIND_QUIETLY)
         message(WARNING "'protoc' executable is not found. Install protobuf using this"
             " instruction https://protobuf.dev/installation/ and"
@@ -97,3 +128,4 @@ endif()
 
 unset(__WrapProtoc_protoc_imported_location)
 unset(__WrapProtoc_find_package_args)
+unset(__WrapProtoc_version_too_old)

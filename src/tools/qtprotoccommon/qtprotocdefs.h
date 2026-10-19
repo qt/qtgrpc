@@ -5,6 +5,10 @@
 #define QTPROTOCDEFS_H
 
 #include <google/protobuf/stubs/common.h>
+#if GOOGLE_PROTOBUF_VERSION < 3002000
+#  error "The Qt Protobuf and Qt GRPC generators require protobuf 3.2 or newer."
+#endif
+
 #if GOOGLE_PROTOBUF_VERSION >= 3012000
 // Idicates the major libprotoc API update that happened in version 3.12
 #  define HAVE_PROTOBUF_SYNC_PIPER
