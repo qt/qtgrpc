@@ -30,6 +30,7 @@ endif()
 # grpc-c++ has issues when mixing ASan and non-ASan builds.
 # See https://github.com/grpc/grpc/issues/40935.
 # Re-enable once grpc supports ASan or when we build grpc with ASan in CI.
+# Only instrumentation is skipped: the sanitized Qt libraries need the runtime linked first.
 qt_internal_skip_sanitizer()
 
 add_library(grpc_mock_server STATIC mockserver.h mockserver.cpp)
@@ -49,6 +50,3 @@ target_link_libraries(grpc_mock_server
 if(MSVC)
     target_compile_options(grpc_mock_server PRIVATE /EHsc)
 endif()
-
-# Note the qt_internal_skip_sanitizer() above when removing.
-qt_internal_skip_linking_sanitizer()

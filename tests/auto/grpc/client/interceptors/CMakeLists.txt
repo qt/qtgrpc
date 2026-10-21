@@ -23,6 +23,7 @@ endif()
 # grpc-c++ has issues when mixing ASan and non-ASan builds.
 # See https://github.com/grpc/grpc/issues/40935.
 # Re-enable once grpc supports ASan or when we build grpc with ASan in CI.
+# Only instrumentation is skipped: the sanitized Qt libraries need the runtime linked first.
 qt_internal_skip_sanitizer()
 
 qt_internal_add_test(tst_grpc_client_interceptors
@@ -81,6 +82,3 @@ protobuf_generate(
 target_include_directories(tst_grpc_client_interceptors PRIVATE
     "${proto_out_include}"
 )
-
-# Note the qt_internal_skip_sanitizer() above when removing.
-qt_internal_skip_linking_sanitizer()
