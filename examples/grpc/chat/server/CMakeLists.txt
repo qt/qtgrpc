@@ -33,8 +33,7 @@ else()
 endif()
 
 if(NOT grpc_cpp_plugin OR NOT TARGET WrapProtoc::WrapProtoc
-        OR NOT TARGET gRPC::grpc++ OR NOT TARGET Qt6::ProtobufQtCoreTypes
-        OR NOT TARGET gRPC::grpc++_reflection)
+        OR NOT TARGET gRPC::grpc++ OR NOT TARGET Qt6::ProtobufQtCoreTypes)
     message(WARNING "Dependencies of ${PROJECT_NAME} not found. Skipping.")
     return()
 endif()
@@ -89,7 +88,7 @@ add_executable(qtgrpc_chat_server
 )
 
 target_include_directories(qtgrpc_chat_server PRIVATE ${proto_out})
-target_link_libraries(qtgrpc_chat_server PRIVATE gRPC::grpc++ gRPC::grpc++_reflection)
+target_link_libraries(qtgrpc_chat_server PRIVATE gRPC::grpc++)
 
 install(TARGETS qtgrpc_chat_server
     RUNTIME DESTINATION "${INSTALL_EXAMPLEDIR}"
