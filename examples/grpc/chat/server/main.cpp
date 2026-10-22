@@ -7,8 +7,8 @@
 #include "qtgrpcchat.grpc.pb.h"
 #include "credentials/certificates.h"
 
-#include <grpc++/grpc++.h>
-#include <grpc++/security/server_credentials.h>
+#include <grpcpp/grpcpp.h>
+#include <grpcpp/security/server_credentials.h>
 
 #include <chrono>
 #include <cstdlib>

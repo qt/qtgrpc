@@ -3,7 +3,7 @@
 
 #include "exampleservice.grpc.pb.h"
 
-#include <grpc++/grpc++.h>
+#include <grpcpp/grpcpp.h>
 
 #include <array>
 #include <iostream>
