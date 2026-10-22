@@ -9,7 +9,6 @@
 
 #include <grpc++/grpc++.h>
 #include <grpc++/security/server_credentials.h>
-#include <grpc++/ext/proto_server_reflection_plugin.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -354,7 +353,6 @@ void ChatRoomReactor::OnWriteDone(bool ok)
 
 int main(int /* argc */, char * /* argv */[])
 {
-    grpc::reflection::InitProtoReflectionServerBuilderPlugin();
     std::unique_ptr<grpc::Server> server;
     QtGrpcChatService service;
     {
