@@ -4,7 +4,7 @@
 #include "navigationservice.grpc.pb.h"
 #include "vehicleservice.grpc.pb.h"
 
-#include <grpc++/grpc++.h>
+#include <grpcpp/grpcpp.h>
 
 #include <array>
 #include <chrono>

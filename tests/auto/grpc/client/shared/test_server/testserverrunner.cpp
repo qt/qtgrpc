@@ -10,7 +10,7 @@
 
 #include "testservice.grpc.pb.h"
 
-#include <grpc++/grpc++.h>
+#include <grpcpp/grpcpp.h>
 
 #include <memory>
 #include <charconv>
