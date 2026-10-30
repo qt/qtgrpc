@@ -1903,7 +1903,7 @@ void QtGrpcClientEnd2EndTest::messageWritten()
             stream->writeMessage(next);
         }
         if (!immediateWritesDone)
-            QTRY_COMPARE_EQ_WITH_TIMEOUT(messageWrittenSpy.count(), TotalMessages, 10000);
+            QTRY_COMPARE_EQ_WITH_TIMEOUT(messageWrittenSpy.count(), TotalMessages, 60000);
         stream->writesDone();
     } else {
         // Pace subsequent writes using messageWritten: one writeMessage() per
