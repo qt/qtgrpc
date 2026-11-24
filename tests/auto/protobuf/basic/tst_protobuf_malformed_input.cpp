@@ -27,6 +27,14 @@ private Q_SLOTS:
     void messageLengthOverflow();
     void tagTooWide();
     void tagTooWideUnknownField();
+    void skipValidUnknownFields();
+    void skipUnknownFieldEndsAtDataEnd();
+    void skipUnknownVarintTruncated();
+    void skipUnknownVarintTooLong();
+    void skipUnknownLengthTooBig();
+    void skipUnknownLengthHuge();
+    void skipUnknownLengthTruncated();
+    void skipUnknownLengthMalformed();
 };
 
 static QByteArray hex(const char *str)
@@ -125,6 +133,99 @@ void tst_protobuf_malformed_input::tagTooWideUnknownField()
     SimpleUInt64Message msg;
     QVERIFY(!msg.deserialize(&serializer, hex("f88080801001")));
     QCOMPARE(serializer.lastError(), Error::InvalidHeader);
+}
+
+// Field 15 is not in SimpleUInt64Message, so the parser must skip it. Its tag
+// is 0x78 for varint and 0x7a for length-delimited.
+void tst_protobuf_malformed_input::skipValidUnknownFields()
+{
+    QProtobufSerializer serializer;
+    serializer.shouldPreserveUnknownFields(false);
+    SimpleUInt64Message msg;
+    // varint 300, string "ab", 10 bytes varint, then known field 1 = 5.
+    QVERIFY(msg.deserialize(&serializer,
+                            hex("78ac02" "7a026162" "78ffffffffffffffffff01" "0805")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testFieldInt(), 5u);
+}
+
+void tst_protobuf_malformed_input::skipUnknownFieldEndsAtDataEnd()
+{
+    // The skipped field ends exactly at the end of the data. The iterator
+    // lands on the end, which is valid, so this is not an error.
+    QProtobufSerializer serializer;
+    serializer.shouldPreserveUnknownFields(false);
+    SimpleUInt64Message msg;
+
+    // Known field 1 = 5, then an unknown length-delimited field "ab".
+    QVERIFY(msg.deserialize(&serializer, hex("0805" "7a026162")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testFieldInt(), 5u);
+
+    // The same with an unknown varint at the end.
+    SimpleUInt64Message msg2;
+    QVERIFY(msg2.deserialize(&serializer, hex("0805" "7801")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg2.testFieldInt(), 5u);
+}
+
+void tst_protobuf_malformed_input::skipUnknownVarintTruncated()
+{
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("78ff")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+}
+
+void tst_protobuf_malformed_input::skipUnknownVarintTooLong()
+{
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("78ffffffffffffffffff8001")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::skipUnknownLengthTooBig()
+{
+    // The length is 5, but only 2 bytes follow.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("7a050102")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::skipUnknownLengthHuge()
+{
+    // The length is 2^64 - 1. As a signed number it is -1, which must not move
+    // the iterator back.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("0805" "7a" "ffffffffffffffffff01" "0801")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+
+    // The length is 2^63, which is negative as a signed number too.
+    QVERIFY(!msg.deserialize(&serializer, hex("7a" "80808080808080808001" "00")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::skipUnknownLengthTruncated()
+{
+    // The length varint is cut by the end of the data.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("7a80")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+}
+
+void tst_protobuf_malformed_input::skipUnknownLengthMalformed()
+{
+    // The length varint is malformed: the 10th byte has a continuation bit, so
+    // the varint has more than 10 bytes. This is not a cut, so it is
+    // InvalidFormat.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("7a" "ffffffffffffffffff8001")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
 }
 
 QTEST_MAIN(tst_protobuf_malformed_input)

@@ -523,9 +523,10 @@ bool QProtobufDeserializerImpl::deserializeScalarField(QVariant &value,
 
 qsizetype QProtobufDeserializerImpl::skipField(const QProtobufSelfcheckIterator &fieldBegin)
 {
+    QAbstractProtobufSerializer::Error status = QAbstractProtobufSerializer::Error::None;
     switch (m_wireType) {
     case QtProtobuf::WireTypes::Varint:
-        skipVarint();
+        skipVarint(status);
         break;
     case QtProtobuf::WireTypes::Fixed32:
         m_it += sizeof(decltype(QtProtobuf::fixed32::t));
@@ -534,7 +535,7 @@ qsizetype QProtobufDeserializerImpl::skipField(const QProtobufSelfcheckIterator 
         m_it += sizeof(decltype(QtProtobuf::fixed64::t));
         break;
     case QtProtobuf::WireTypes::LengthDelimited:
-        skipLengthDelimited();
+        skipLengthDelimited(status);
         break;
     case QtProtobuf::WireTypes::Unknown:
     default:
@@ -542,32 +543,54 @@ qsizetype QProtobufDeserializerImpl::skipField(const QProtobufSelfcheckIterator 
         return 0;
     }
 
+    // The iterator is not valid if a move of the skip failed.
     if (!m_it.isValid()) {
         setUnexpectedEndOfStreamError();
+        return -1;
+    }
+
+    // The skip functions set the status for malformed data
+    if (status != QAbstractProtobufSerializer::Error::None) {
+        reportDeserializationError();
         return -1;
     }
 
     return std::distance(fieldBegin, m_it);
 }
 
-void QProtobufDeserializerImpl::skipVarint()
+void QProtobufDeserializerImpl::skipVarint(QAbstractProtobufSerializer::Error &status)
 {
-    // Do not read at the end of the data: there is no byte to read there.
-    while (m_it.bytesLeft() > 0 && ((*m_it) & 0x80))
-        ++m_it;
-    ++m_it; // fails if the data ends before the last byte of the varint
+    // On malformed input, set the status. The caller reports the error. The
+    // iterator is in the failed state only if the data is cut.
+    if (!deserializeVarintCommon<QtProtobuf::uint64>(m_it)) {
+        status = m_it.hasFailed()
+                ? QAbstractProtobufSerializer::Error::UnexpectedEndOfStream
+                : QAbstractProtobufSerializer::Error::InvalidFormat;
+    }
 }
 
-void QProtobufDeserializerImpl::skipLengthDelimited()
+void QProtobufDeserializerImpl::skipLengthDelimited(QAbstractProtobufSerializer::Error &status)
 {
     //Get length of length-delimited field
     auto opt = deserializeVarintCommon<QtProtobuf::uint64>(m_it);
+    // The length is the size of this field only, not of the whole message.
+    // - *opt == bytesLeft(): this is the last field. The iterator lands on
+    //   the end and the message is complete.
+    // - *opt < bytesLeft(): more fields follow. This is the normal case.
+    // - *opt > bytesLeft(): the field is bigger than the data. This is an
+    //   error, and the iterator is not moved.
     if (!opt) {
-        m_it += m_it.bytesLeft() + 1;
+        status = m_it.hasFailed()
+            ? QAbstractProtobufSerializer::Error::UnexpectedEndOfStream
+            : QAbstractProtobufSerializer::Error::InvalidFormat;
         return;
     }
-    QtProtobuf::uint64 length = opt.value();
-    m_it += length;
+    if (*opt > quint64(m_it.bytesLeft())) {
+        status = QAbstractProtobufSerializer::Error::InvalidFormat;
+        return;
+    }
+
+    m_it += qsizetype(*opt);
 }
 
 void QProtobufDeserializerImpl::setUnexpectedEndOfStreamError()
@@ -580,7 +603,7 @@ void QProtobufDeserializerImpl::setInvalidFormatError()
 {
     setError(QAbstractProtobufSerializer::Error::InvalidFormat,
              QCoreApplication::translate("QtProtobuf",
-                                         "Invalid varint: more than 10 bytes"));
+                                         "Invalid data: malformed varint or field length"));
 }
 
 void QProtobufDeserializerImpl::reportDeserializationError()
