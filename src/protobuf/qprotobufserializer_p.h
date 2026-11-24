@@ -91,6 +91,8 @@ private:
     void skipVarint();
     void skipLengthDelimited();
     void setUnexpectedEndOfStreamError();
+    void setInvalidFormatError();
+    void reportDeserializationError();
 
     [[nodiscard]]
     static bool decodeHeader(QProtobufSelfcheckIterator &it, int &fieldIndex,

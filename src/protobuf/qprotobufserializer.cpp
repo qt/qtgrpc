@@ -461,7 +461,7 @@ int QProtobufDeserializerImpl::nextFieldIndex(QProtobufMessage *message)
                                                        QtProtobufPrivate::FieldFlag::Map })) {
             auto opt = deserializeVarintCommon<QtProtobuf::uint64>(m_it);
             if (!opt) {
-                setUnexpectedEndOfStreamError();
+                reportDeserializationError();
                 return -1;
             }
 
@@ -522,7 +522,7 @@ bool QProtobufDeserializerImpl::deserializeScalarField(QVariant &value,
         value.clear();
     } else if (!basicHandler->deserializer(m_it, value)) {
         value.clear();
-        setUnexpectedEndOfStreamError();
+        reportDeserializationError();
     }
 
     return true;
@@ -583,15 +583,31 @@ void QProtobufDeserializerImpl::setUnexpectedEndOfStreamError()
              QCoreApplication::translate("QtProtobuf", "Unexpected end of stream"));
 }
 
+void QProtobufDeserializerImpl::setInvalidFormatError()
+{
+    setError(QAbstractProtobufSerializer::Error::InvalidFormat,
+             QCoreApplication::translate("QtProtobuf",
+                                         "Invalid varint: more than 10 bytes"));
+}
+
+void QProtobufDeserializerImpl::reportDeserializationError()
+{
+    if (m_it.hasFailed())
+        setUnexpectedEndOfStreamError();
+    else
+        setInvalidFormatError();
+}
+
 bool QProtobufDeserializerImpl::decodeHeader(QProtobufSelfcheckIterator &it, int &fieldIndex,
                                              QtProtobuf::WireTypes &wireType)
 {
     if (it.bytesLeft() == 0)
         return false;
-    auto opt = deserializeVarintCommon<uint32_t>(it);
-    if (!opt)
+    // Read 64 bits, to not silently cut a tag that does not fit in 32 bits.
+    auto opt = deserializeVarintCommon<QtProtobuf::uint64>(it);
+    if (!opt || opt.value() > (std::numeric_limits<uint32_t>::max)())
         return false;
-    uint32_t header = opt.value();
+    uint32_t header = uint32_t(opt.value());
     wireType = static_cast<QtProtobuf::WireTypes>(header & 0b00000111);
     fieldIndex = header >> 3;
 

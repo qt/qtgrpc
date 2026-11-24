@@ -66,6 +66,15 @@ qt_internal_add_test(tst_protobuf_message_size_env_invalid
         tst_protobuf_basictypes_gen
 )
 
+qt_internal_add_test(tst_protobuf_malformed_input
+    SOURCES
+        tst_protobuf_malformed_input.cpp
+    LIBRARIES
+        Qt::Test
+        Qt::Protobuf
+        tst_protobuf_basictypes_gen
+)
+
 qt_internal_add_test(tst_protobuf_repeatedtypes
     SOURCES
         tst_protobuf_repeatedtypes.cpp
