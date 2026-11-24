@@ -49,6 +49,12 @@ private Q_SLOTS:
     void packedVarintTooLong();
     void packedUnexpectedEndOfStream();
     void packedReservationIsBoundedByInput();
+    void nestedValid();
+    void fieldCrossesMessageEnd();
+    void nestedLengthExceedsParent();
+    void stringCrossesMessageEnd();
+    void unknownFieldCrossesMessageEnd();
+    void nestedLengthExceedsData();
 };
 
 static QByteArray hex(const char *str)
@@ -396,6 +402,68 @@ void tst_protobuf_malformed_input::packedReservationIsBoundedByInput()
     const QList<double> list = msg.testRepeatedDouble();
     QCOMPARE(list.size(), PayloadSize / 8);
     QCOMPARE(list.capacity(), list.size());
+}
+
+// RepeatedComplexMessage: field 1 is ComplexMessage. ComplexMessage: field 2 is
+// SimpleStringMessage. SimpleStringMessage: field 6 is a string (tag 0x32).
+void tst_protobuf_malformed_input::nestedValid()
+{
+    QProtobufSerializer serializer;
+    RepeatedComplexMessage msg;
+    QVERIFY(msg.deserialize(&serializer, hex("0a06" "1204" "3202" "6162")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testRepeatedComplex().size(), 1);
+    QCOMPARE(msg.testRepeatedComplex().at(0).testComplexField().testFieldString(), u"ab");
+}
+
+void tst_protobuf_malformed_input::fieldCrossesMessageEnd()
+{
+    // The inner message has 3 bytes: a string of length 5, but only one byte
+    // is left in the message. The other bytes belong to the next fields of the
+    // outer message, and the message must not read them.
+    QProtobufSerializer serializer;
+    ComplexMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("1203" "320561" "62636465")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::nestedLengthExceedsParent()
+{
+    // The middle message has 4 bytes. Its inner message says 6 bytes, which
+    // fit in the whole data, but not in the middle message.
+    QProtobufSerializer serializer;
+    RepeatedComplexMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("0a04" "1206" "3201" "61" "3201" "62")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::stringCrossesMessageEnd()
+{
+    // The inner message has 2 bytes: the tag and the length 5 of a string.
+    // The string would read the following bytes of the outer message.
+    QProtobufSerializer serializer;
+    ComplexMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("1202" "3205" "6162636465" "0805")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::unknownFieldCrossesMessageEnd()
+{
+    // The inner message has an unknown field 15 (tag 0x7a) with the length 4,
+    // but the inner message ends after 2 bytes.
+    QProtobufSerializer serializer;
+    ComplexMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("1202" "7a04" "01020304" "0805")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::nestedLengthExceedsData()
+{
+    // The nested message says 6 bytes, but the data has only 2 left: the data is cut.
+    QProtobufSerializer serializer;
+    ComplexMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("1206" "3201")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
 }
 
 QTEST_MAIN(tst_protobuf_malformed_input)
