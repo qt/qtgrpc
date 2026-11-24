@@ -19,7 +19,9 @@
 #include <QtProtobuf/qtprotobuftypes.h>
 
 #include <QtCore/qtconfigmacros.h>
+#include <QtCore/q26numeric.h>
 
+#include <algorithm>
 #include <type_traits>
 
 QT_BEGIN_NAMESPACE
@@ -356,29 +358,50 @@ template <typename V, if_length_delimited<V> = false>
 template <typename V>
 [[nodiscard]] bool deserializeList(QProtobufSelfcheckIterator &it, QVariant &previousValue)
 {
-    static constexpr auto
-        MaxSafeCount = static_cast<quint64>(std::numeric_limits<qsizetype>::max());
-
+    // Packed encoding exists only for scalar numeric types. Length-delimited
+    // elements (QString, QByteArray) are never packed, see deserializeNonPackedList().
+    static_assert(!is_length_delimited<V>::value,
+                  "Length-delimited types cannot be packed");
     const auto opt = deserializeVarintCommon<QtProtobuf::uint64>(it);
     if (!opt)
         return false;
+    // The size of the field in bytes. It must fit in the remaining data.
     const quint64 count = *opt;
-    if (count > MaxSafeCount)
+    if (count > quint64(it.bytesLeft()))
         return false;
-    const auto safeCount = static_cast<qsizetype>(count);
-    const QProtobufSelfcheckIterator lastVarint = it + safeCount;
-    if (!lastVarint.isValid())
-        return false;
+    const auto safeCount = q26::saturating_cast<qsizetype>(count);
+    // The end of the field. The iterator must stop exactly there.
+    const char *fieldEnd = it.data() + safeCount;
+
+    // Find the exact number of elements. The size in bytes is not the number
+    // of elements, and the input can be crafted to make a huge reservation.
+    qsizetype elementCount = 0;
+    if constexpr (is_i32_or_i64<V>::value) {
+        // Must match the number of bytes deserializeBasic<V> reads for each element.
+        constexpr qsizetype ElementSize = sizeof(V);
+        if (safeCount % ElementSize != 0)
+            return false;
+        elementCount = safeCount / ElementSize;
+    } else {
+        // Here V is a varint type (the length-delimited types are excluded above).
+        // Every varint ends with exactly one byte without the high bit.
+        const char *data = it.data();
+        elementCount = std::count_if(data, data + safeCount,
+                                      [](char c) { return (static_cast<unsigned char>(c) & 0x80) == 0; });
+    }
 
     QList<V> out;
-    out.reserve(safeCount);
+    out.reserve(elementCount);
 
-    while (it != lastVarint) {
+    while (it.data() < fieldEnd) {
         QVariant variantValue;
         if (!deserializeBasic<V>(it, variantValue))
             return false;
         out.append(variantValue.value<V>());
     }
+    // The last element must not cross the end of the field.
+    if (it.data() != fieldEnd)
+        return false;
 
     previousValue.setValue(std::move(out));
     return true;

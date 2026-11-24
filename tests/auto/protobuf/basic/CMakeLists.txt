@@ -73,6 +73,7 @@ qt_internal_add_test(tst_protobuf_malformed_input
         Qt::Test
         Qt::Protobuf
         tst_protobuf_basictypes_gen
+        tst_protobuf_repeatedtypes_gen
 )
 
 qt_internal_add_test(tst_protobuf_repeatedtypes
