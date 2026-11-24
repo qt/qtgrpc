@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Qt-Commercial OR GPL-3.0-only
 
 #include "basicmessages.qpb.h"
+#include "repeatedmessages.qpb.h"
 
 #include <QtProtobuf/qprotobufserializer.h>
 
@@ -11,6 +12,7 @@
 
 #include <limits>
 
+using namespace Qt::StringLiterals;
 using namespace qtprotobufnamespace::tests;
 using Error = QAbstractProtobufSerializer::Error;
 
@@ -36,6 +38,17 @@ private Q_SLOTS:
     void skipUnknownLengthTruncated();
     void skipUnknownLengthMalformed();
     void skipUnknownFixed();
+    void packedValidVarints();
+    void packedManySmallVarints();
+    void packedValidFixed();
+    void packedEmpty();
+    void packedLengthTooBig();
+    void packedFixedLengthNotMultiple_data();
+    void packedFixedLengthNotMultiple();
+    void packedVarintCrossesFieldEnd();
+    void packedVarintTooLong();
+    void packedUnexpectedEndOfStream();
+    void packedReservationIsBoundedByInput();
 };
 
 static QByteArray hex(const char *str)
@@ -251,6 +264,138 @@ void tst_protobuf_malformed_input::skipUnknownFixed()
     QVERIFY(msg.deserialize(&serializer, hex("0805" "7d01020304" "790102030405060708")));
     QCOMPARE(serializer.lastError(), Error::None);
     QCOMPARE(msg.testFieldInt(), 5u);
+}
+
+void tst_protobuf_malformed_input::packedValidVarints()
+{
+    // Packed field 1 with 1, 300 and 2^64 - 1. Counted by bytes without the
+    // high bit, so elements of different size must work.
+    QProtobufSerializer serializer;
+    RepeatedUInt64Message msg;
+    QVERIFY(msg.deserialize(&serializer, hex("0a0d" "01" "ac02" "ffffffffffffffffff01")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testRepeatedInt(),
+             (QList<QtProtobuf::uint64>{ 1, 300, std::numeric_limits<quint64>::max() }));
+}
+
+void tst_protobuf_malformed_input::packedManySmallVarints()
+{
+    // Packed field 1 with 1000 one-byte varints. The number of elements is
+    // the same as the number of bytes.
+    constexpr qsizetype Count = 1000;
+    QByteArray data = hex("0a" "e807"); // length is 1000
+    data.append(QByteArray(Count, '\x01'));
+
+    QProtobufSerializer serializer;
+    RepeatedUInt64Message msg;
+    QVERIFY(msg.deserialize(&serializer, data));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testRepeatedInt(), QList<QtProtobuf::uint64>(Count, 1));
+}
+
+void tst_protobuf_malformed_input::packedValidFixed()
+{
+    QProtobufSerializer serializer;
+    RepeatedDoubleMessage msg;
+    // Two doubles: 1.0 and 2.0
+    QVERIFY(msg.deserialize(&serializer, hex("0a10" "000000000000f03f" "0000000000000040")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testRepeatedDouble(), (QList<double>{ 1.0, 2.0 }));
+}
+
+void tst_protobuf_malformed_input::packedEmpty()
+{
+    QProtobufSerializer serializer;
+    RepeatedDoubleMessage msg;
+    QVERIFY(msg.deserialize(&serializer, hex("0a00")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QVERIFY(msg.testRepeatedDouble().isEmpty());
+}
+
+void tst_protobuf_malformed_input::packedLengthTooBig()
+{
+    // The length is 5, but only 2 bytes follow.
+    QProtobufSerializer serializer;
+    RepeatedIntMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("0a050102")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+
+    // The length is 2^64 - 1.
+    QVERIFY(!msg.deserialize(&serializer, hex("0a" "ffffffffffffffffff01")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::packedFixedLengthNotMultiple_data()
+{
+    QTest::addColumn<QByteArray>("data");
+    // Packed field 1, with more bytes after the field to not run out of data.
+    QTest::newRow("fixed32-3") << hex("0a03" "010203" "00000000");
+    QTest::newRow("fixed32-5") << hex("0a05" "0102030405" "00000000");
+    QTest::newRow("fixed32-7") << hex("0a07" "01020304050607" "0000000000000000");
+}
+
+void tst_protobuf_malformed_input::packedFixedLengthNotMultiple()
+{
+    QFETCH(const QByteArray, data);
+    QProtobufSerializer serializer;
+    RepeatedFixedIntMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, data));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+
+    // The same size is wrong for 64 bits when it is not a multiple of 8.
+    RepeatedFixedInt64Message msg64;
+    QVERIFY(!msg64.deserialize(&serializer, data));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::packedVarintCrossesFieldEnd()
+{
+    // The field has one byte 0x80, which needs more bytes. The next byte 0x01
+    // is outside of the field.
+    QProtobufSerializer serializer;
+    RepeatedIntMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("0a01" "80" "01")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::packedVarintTooLong()
+{
+    QProtobufSerializer serializer;
+    RepeatedUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("0a0c" "ffffffffffffffffff8001")));
+    QVERIFY(serializer.lastError() != Error::None);
+}
+
+void tst_protobuf_malformed_input::packedUnexpectedEndOfStream()
+{
+    QProtobufSerializer serializer;
+    RepeatedUInt64Message msg;
+
+    // The length varint is cut.
+    QVERIFY(!msg.deserialize(&serializer, hex("0a" "80")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+
+    // The last varint in the field is cut by the end of the data.
+    QVERIFY(!msg.deserialize(&serializer, hex("0a02" "01" "80")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+}
+
+void tst_protobuf_malformed_input::packedReservationIsBoundedByInput()
+{
+    // A packed list of doubles needs 8 bytes in the list for every 8 bytes of
+    // input. Reserving the number of input bytes as elements would ask for 8
+    // times more memory, so the capacity would be PayloadSize, not PayloadSize / 8.
+    constexpr qsizetype PayloadSize = 32 * 1024 * 1024;
+    QByteArray data = hex("0a" "80808010"); // length is 2^25 = 32 MiB
+    data.append(QByteArray(PayloadSize, '\0'));
+
+    QProtobufSerializer serializer;
+    RepeatedDoubleMessage msg;
+    QVERIFY(msg.deserialize(&serializer, data));
+
+    const QList<double> list = msg.testRepeatedDouble();
+    QCOMPARE(list.size(), PayloadSize / 8);
+    QCOMPARE(list.capacity(), list.size());
 }
 
 QTEST_MAIN(tst_protobuf_malformed_input)
