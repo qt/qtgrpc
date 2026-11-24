@@ -88,8 +88,8 @@ private:
                                 const QtProtobufPrivate::QProtobufFieldInfo &fieldInfo) override;
 
     qsizetype skipField(const QProtobufSelfcheckIterator &fieldBegin);
-    void skipVarint();
-    void skipLengthDelimited();
+    void skipVarint(QAbstractProtobufSerializer::Error &status);
+    void skipLengthDelimited(QAbstractProtobufSerializer::Error &status);
     void setUnexpectedEndOfStreamError();
     void setInvalidFormatError();
     void reportDeserializationError();
