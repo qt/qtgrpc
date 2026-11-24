@@ -425,7 +425,9 @@ int QProtobufDeserializerImpl::nextFieldIndex(QProtobufMessage *message)
     const auto *ordering = message->propertyOrdering();
     Q_ASSERT(ordering != nullptr);
 
-    while (m_it.isValid() && m_it != m_state.last()) {
+    // The end of the message that is parsed now. Every field must end before it.
+    const char *messageEnd = m_state.last();
+    while (m_it.isValid() && m_it.data() < messageEnd) {
         // Each iteration we expect iterator is setup to beginning of next chunk
         int fieldNumber = QtProtobuf::InvalidFieldNumber;
         const QProtobufSelfcheckIterator fieldBegin = m_it; // copy this, we may need it later
@@ -459,9 +461,15 @@ int QProtobufDeserializerImpl::nextFieldIndex(QProtobufMessage *message)
             }
 
             quint64 length = *opt;
-            if (!m_it.isValid() || quint64(m_it.bytesLeft()) < length
-                || length > quint64(QByteArray::maxSize())) {
+            // The data is cut.
+            if (length > quint64(m_it.bytesLeft())) {
                 setUnexpectedEndOfStreamError();
+                return -1;
+            }
+            // The data is there, but the length does not fit in the parent message.
+            const qsizetype remaining = messageEnd - m_it.data();
+            if (remaining < 0 || quint64(remaining) < length) {
+                setInvalidFormatError();
                 return -1;
             }
 
@@ -470,8 +478,11 @@ int QProtobufDeserializerImpl::nextFieldIndex(QProtobufMessage *message)
         return index;
     }
 
+    // A field that goes over the end of its message is an error.
     if (!m_it.isValid())
         setUnexpectedEndOfStreamError();
+    else if (m_it.data() > messageEnd)
+        setInvalidFormatError();
 
     m_state.pop_back();
     return -1;
