@@ -1,0 +1,131 @@
+// Copyright (C) 2026 The Qt Company Ltd.
+// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR GPL-3.0-only
+
+#include "basicmessages.qpb.h"
+
+#include <QtProtobuf/qprotobufserializer.h>
+
+#include <QtCore/qbytearray.h>
+
+#include <QtTest/qtest.h>
+
+#include <limits>
+
+using namespace qtprotobufnamespace::tests;
+using Error = QAbstractProtobufSerializer::Error;
+
+class tst_protobuf_malformed_input : public QObject
+{
+    Q_OBJECT
+private Q_SLOTS:
+    void validMaxVarint();
+    void validNegativeInt32();
+    void validPaddedVarint();
+    void varintTooLong();
+    void varintExtraBitsInLastByte();
+    void varintTruncated();
+    void messageLengthOverflow();
+    void tagTooWide();
+    void tagTooWideUnknownField();
+};
+
+static QByteArray hex(const char *str)
+{
+    return QByteArray::fromHex(str);
+}
+
+void tst_protobuf_malformed_input::validMaxVarint()
+{
+    // The longest valid varint has 10 bytes. The last byte is 1.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(msg.deserialize(&serializer, hex("08ffffffffffffffffff01")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testFieldInt(), std::numeric_limits<quint64>::max());
+}
+
+void tst_protobuf_malformed_input::validNegativeInt32()
+{
+    // A negative int32 is sent as a 10 bytes varint. It must stay valid.
+    QProtobufSerializer serializer;
+    SimpleIntMessage msg;
+    QVERIFY(msg.deserialize(&serializer, hex("08ffffffffffffffffff01")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testFieldInt(), -1);
+}
+
+void tst_protobuf_malformed_input::validPaddedVarint()
+{
+    // The value 1 written with 10 bytes. The 10th byte is 0, so it only pads
+    // the number. This is not minimal, but it is valid.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(msg.deserialize(&serializer, hex("0881808080808080808000")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testFieldInt(), 1u);
+}
+
+void tst_protobuf_malformed_input::varintTooLong()
+{
+    // 11 bytes: the 10th byte has a continuation bit.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("08ffffffffffffffffff8001")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::varintExtraBitsInLastByte()
+{
+    // Only bit 0 of the 10th byte is a value bit. Like C++, Java and upb, the
+    // other bits are dropped: the 10th byte 2 gives bit 63 = 0.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(msg.deserialize(&serializer, hex("08ffffffffffffffffff02")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testFieldInt(), Q_UINT64_C(0x7fffffffffffffff));
+}
+
+void tst_protobuf_malformed_input::varintTruncated()
+{
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("08ffff")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+}
+
+void tst_protobuf_malformed_input::messageLengthOverflow()
+{
+    // Field 2 of ComplexMessage is a nested message. Its length varint is
+    // malformed: the 10th byte has a continuation bit.
+    QProtobufSerializer serializer;
+    ComplexMessage msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("12" "ffffffffffffffffff8001")));
+    QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+
+    // The length varint is cut by the end of the data.
+    QVERIFY(!msg.deserialize(&serializer, hex("12ff")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+}
+
+void tst_protobuf_malformed_input::tagTooWide()
+{
+    // The tag is 0x100000008. Cut to 32 bits it would be field 1, varint.
+    // It must be rejected.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("888080801001")));
+    QCOMPARE(serializer.lastError(), Error::InvalidHeader);
+}
+
+void tst_protobuf_malformed_input::tagTooWideUnknownField()
+{
+    // Same as above, but the cut tag is field 15, which the message does not
+    // have.
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+    QVERIFY(!msg.deserialize(&serializer, hex("f88080801001")));
+    QCOMPARE(serializer.lastError(), Error::InvalidHeader);
+}
+
+QTEST_MAIN(tst_protobuf_malformed_input)
+#include "tst_protobuf_malformed_input.moc"

@@ -254,18 +254,36 @@ template <typename V, if_non_packed_compatible<V> = true>
 //                                Deserializers
 // ###########################################################################
 
+// A varint stores 7 value bits in each byte. The high (8th) bit tells whether
+// another byte follows, see https://protobuf.dev/programming-guides/encoding/.
+// A varint has at most 10 bytes: a uint64 has 64 bits, and the first 9 bytes
+// carry 9 * 7 = 63 of them. This leaves 64 - 63 = 1 bit for the 10th byte. Like
+// C++, Java and upb, the other bits of the 10th byte are dropped. A continuation
+// bit in the 10th byte means an 11th byte follows, which is malformed input.
 template <typename V, if_unsigned_int<V> = true>
 [[nodiscard]] std::optional<V> deserializeVarintCommon(QProtobufSelfcheckIterator &it)
 {
+    constexpr int MaxVarintBytes = 10;
     quint64 value = 0;
-    int k = 0;
-    while (true) {
-        if (it.bytesLeft() == 0)
+    for (int i = 0; i < MaxVarintBytes; ++i) {
+        if (it.bytesLeft() == 0) {
+            ++it; // set iterator to the failed state
             return std::nullopt;
-        quint64 byte = quint64(static_cast<unsigned char>(*it) & 0b01111111);
-        value += byte << k;
-        k += 7;
-        if (((*it++) & 0b10000000) == 0)
+        }
+
+        const auto byte = static_cast<unsigned char>(*it);
+        ++it;
+        // Only the lowest bit of the 10th byte is a value bit (bit 63). The
+        // other value bits do not fit in 64 bits and are dropped.
+        if (i == MaxVarintBytes - 1) {
+            if (byte & 0b10000000)
+                return std::nullopt;
+            value += quint64(byte & 0b00000001) << 63;
+            break;
+        }
+
+        value += quint64(byte & 0b01111111) << (7 * i);
+        if ((byte & 0b10000000) == 0)
             break;
     }
     return { V(value) };
