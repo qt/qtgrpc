@@ -87,6 +87,7 @@ private:
 
     qsizetype skipField(const QProtobufSelfcheckIterator &fieldBegin);
     void skipVarint(QAbstractProtobufSerializer::Error &status);
+    void skipFixed(qsizetype size, QAbstractProtobufSerializer::Error &status);
     void skipLengthDelimited(QAbstractProtobufSerializer::Error &status);
     void setUnexpectedEndOfStreamError();
     void setInvalidFormatError();

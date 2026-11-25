@@ -35,6 +35,7 @@ private Q_SLOTS:
     void skipUnknownLengthHuge();
     void skipUnknownLengthTruncated();
     void skipUnknownLengthMalformed();
+    void skipUnknownFixed();
 };
 
 static QByteArray hex(const char *str)
@@ -226,6 +227,30 @@ void tst_protobuf_malformed_input::skipUnknownLengthMalformed()
     SimpleUInt64Message msg;
     QVERIFY(!msg.deserialize(&serializer, hex("7a" "ffffffffffffffffff8001")));
     QCOMPARE(serializer.lastError(), Error::InvalidFormat);
+}
+
+void tst_protobuf_malformed_input::skipUnknownFixed()
+{
+    QProtobufSerializer serializer;
+    SimpleUInt64Message msg;
+
+    // Unknown fixed32 (tag 0x7d) with 3 of 4 bytes.
+    QVERIFY(!msg.deserialize(&serializer, hex("7d010203")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+
+    // Unknown fixed64 (tag 0x79) with 7 of 8 bytes.
+    QVERIFY(!msg.deserialize(&serializer, hex("7901020304050607")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+
+    // No bytes at all after the tag.
+    QVERIFY(!msg.deserialize(&serializer, hex("7d")));
+    QCOMPARE(serializer.lastError(), Error::UnexpectedEndOfStream);
+
+    // Complete fixed fields at the end of the data are valid.
+    serializer.shouldPreserveUnknownFields(false);
+    QVERIFY(msg.deserialize(&serializer, hex("0805" "7d01020304" "790102030405060708")));
+    QCOMPARE(serializer.lastError(), Error::None);
+    QCOMPARE(msg.testFieldInt(), 5u);
 }
 
 QTEST_MAIN(tst_protobuf_malformed_input)
