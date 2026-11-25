@@ -536,10 +536,10 @@ qsizetype QProtobufDeserializerImpl::skipField(const QProtobufSelfcheckIterator 
         skipVarint(status);
         break;
     case QtProtobuf::WireTypes::Fixed32:
-        m_it += sizeof(decltype(QtProtobuf::fixed32::t));
+        skipFixed(sizeof(decltype(QtProtobuf::fixed32::t)), status);
         break;
     case QtProtobuf::WireTypes::Fixed64:
-        m_it += sizeof(decltype(QtProtobuf::fixed64::t));
+        skipFixed(sizeof(decltype(QtProtobuf::fixed64::t)), status);
         break;
     case QtProtobuf::WireTypes::LengthDelimited:
         skipLengthDelimited(status);
@@ -548,12 +548,6 @@ qsizetype QProtobufDeserializerImpl::skipField(const QProtobufSelfcheckIterator 
     default:
         Q_UNREACHABLE();
         return 0;
-    }
-
-    // The iterator is not valid if a move of the skip failed.
-    if (!m_it.isValid()) {
-        setUnexpectedEndOfStreamError();
-        return -1;
     }
 
     // The skip functions set the status for malformed data
@@ -574,6 +568,15 @@ void QProtobufDeserializerImpl::skipVarint(QAbstractProtobufSerializer::Error &s
                 ? QAbstractProtobufSerializer::Error::UnexpectedEndOfStream
                 : QAbstractProtobufSerializer::Error::InvalidFormat;
     }
+}
+
+void QProtobufDeserializerImpl::skipFixed(qsizetype size, QAbstractProtobufSerializer::Error &status)
+{
+    m_it += size;
+    // If the data is cut, the move fails: the iterator stays where it was and
+    // is set to the failed state, so the caller reports UnexpectedEndOfStream.
+    if (m_it.hasFailed())
+        status = QAbstractProtobufSerializer::Error::UnexpectedEndOfStream;
 }
 
 void QProtobufDeserializerImpl::skipLengthDelimited(QAbstractProtobufSerializer::Error &status)
