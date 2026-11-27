@@ -15,6 +15,7 @@
 
 #include <QtNetwork/private/hpack_p.h>
 #include <QtNetwork/private/http2protocol_p.h>
+#include <QtNetwork/private/qdecompresshelper_p.h>
 #include <QtNetwork/private/qhttp2connection_p.h>
 #if QT_CONFIG(localserver)
 #  include <QtNetwork/qlocalsocket.h>
@@ -166,6 +167,7 @@ const QByteArray GrpcStatusMessageHeader("grpc-message");
 const QByteArray DefaultContentType("application/grpc");
 const QByteArray GrpcStatusDetailsHeader("grpc-status-details-bin");
 const QByteArray GrpcAcceptEncodingHeader("grpc-accept-encoding");
+const QByteArray GrpcAcceptEncodingValue("identity,deflate,gzip");
 const QByteArray GrpcEncodingHeader("grpc-encoding");
 constexpr qsizetype GrpcMessageSizeHeaderSize = 5;
 
@@ -240,21 +242,48 @@ bool hasSslConfiguration(const QGrpcChannelOptions &opts)
 
 } // namespace
 
-struct ExpectedData
+class GrpcDataParser
 {
-    qsizetype expectedSize = 0;
-    QByteArray container;
-
-    bool updateExpectedSize()
+public:
+    struct Frame
     {
-        if (expectedSize == 0) {
-            if (container.size() < GrpcMessageSizeHeaderSize)
-                return false;
-            expectedSize = qFromBigEndian<quint32>(container.data() + 1)
-                + GrpcMessageSizeHeaderSize;
+        Frame(QByteArray &&payload, bool isCompressed)
+            : payload(std::move(payload)), isCompressed(isCompressed)
+        {
         }
-        return true;
+        QByteArray payload;
+        bool isCompressed = false;
+    };
+    // Parses the next complete gRPC frame from the buffer. Removes the frame
+    // on success, or returns std::nullopt if incomplete.
+    std::optional<Frame> parseNextFrame()
+    {
+        static constexpr qsizetype FlagOffset = 0;
+        static constexpr qsizetype LengthOffset = 1;
+
+        std::optional<Frame> out;
+        if (container.size() < GrpcMessageSizeHeaderSize)
+            return out;
+
+        // Parse length (big endian, 4 bytes after flag)
+        const auto messageLength = qFromBigEndian<
+            quint32>(reinterpret_cast<const uchar *>(container.constData() + LengthOffset));
+        const qsizetype frameSize = GrpcMessageSizeHeaderSize + messageLength;
+
+        if (container.size() < frameSize)
+            return out; // Incomplete frame in buffer. Wait for more data
+
+        out.emplace(container.mid(GrpcMessageSizeHeaderSize, messageLength),
+                    container.at(FlagOffset) != 0);
+        container.remove(0, frameSize);
+        return out;
     }
+
+    void feed(const QByteArray &data) { container.append(data); }
+    qsizetype bytesAvailable() const { return container.size(); }
+
+private:
+    QByteArray container;
 };
 
 // The Http2Handler manages an individual RPC over the HTTP/2 channel.
@@ -321,7 +350,9 @@ private:
     HPack::HttpHeader m_initialHeaders;
     QQueue<QByteArray> m_queue;
     QPointer<QHttp2Stream> m_stream;
-    ExpectedData m_expectedData;
+    GrpcDataParser m_grpcDataParser;
+    QByteArray m_negotiatedEncoding;
+    std::unique_ptr<QDecompressHelper> m_decompressor;
     State m_state = State::Idle;
     const bool m_endStreamAtFirstData;
     bool m_writesDoneSent = false;
@@ -494,29 +525,54 @@ void Http2Handler::attachStream(QHttp2Stream *stream_)
                 if (m_state == State::Cancelled)
                     return;
 
-                m_expectedData.container.append(data);
+                m_grpcDataParser.feed(data);
+                while (auto frame = m_grpcDataParser.parseNextFrame()) {
+                    QByteArray finalPayload;
 
-                if (!m_expectedData.updateExpectedSize())
-                    return;
+                    if (frame->isCompressed) {
+                        if (!m_decompressor || m_negotiatedEncoding.isEmpty()) {
+                            finish({ QtGrpc::StatusCode::Internal,
+                                     "Protocol error: received compressed message "
+                                     "but no encoding was negotiated." });
+                            return;
+                        }
+                        m_decompressor->feed(std::move(frame->payload));
+                        // Read all decompressed data for this single message.
+                        while (m_decompressor->hasData()) {
+                            char buffer[4096];
+                            qsizetype bytesRead = m_decompressor->read(buffer, sizeof(buffer));
+                            if (bytesRead < 0) {
+                                finish({ QtGrpc::StatusCode::Internal,
+                                         "Decompression failed: %1"_L1
+                                             .arg(m_decompressor->errorString()) });
+                                return;
+                            }
+                            finalPayload.append(buffer, bytesRead);
+                        }
+                        m_decompressor->clear();
+                        m_decompressor->setEncoding(m_negotiatedEncoding);
+                    } else {
+                        finalPayload = std::move(frame->payload);
+                    }
 
-                while (m_expectedData.container.size() >= m_expectedData.expectedSize) {
                     qCDebug(lcStream,
-                            "[%p] About to process message (receivedSize=%" PRIdQSIZETYPE ", "
-                            "expectedSize=%" PRIdQSIZETYPE ", containerSize=%" PRIdQSIZETYPE ")",
-                            this, data.size(), m_expectedData.expectedSize,
-                            m_expectedData.container.size());
-                    const auto len = m_expectedData.expectedSize - GrpcMessageSizeHeaderSize;
-                    const auto msg = m_expectedData.container.mid(GrpcMessageSizeHeaderSize, len);
-                    emit m_context->messageReceived(msg);
+                            "[%p] Processed gRPC message (compressed=%s, "
+                            "payloadSize=%" PRIdQSIZETYPE ", bufferRemaining=%" PRIdQSIZETYPE ")",
+                            this, frame->isCompressed ? "true" : "false", finalPayload.size(),
+                            m_grpcDataParser.bytesAvailable());
 
-                    m_expectedData.container.remove(0, m_expectedData.expectedSize);
-                    m_expectedData.expectedSize = 0;
-                    if (!m_expectedData.updateExpectedSize())
-                        return;
+                    emit m_context->messageReceived(finalPayload);
                 }
 
-                if (endStream)
+                if (endStream) {
+                    if (const auto bytes = m_grpcDataParser.bytesAvailable()) {
+                        finish({ QtGrpc::StatusCode::DataLoss,
+                                 "Unexcpected end of stream with %1 bytes remaining"_L1
+                                     .arg(QString::number(bytes)) });
+                        return;
+                    }
                     finish({});
+                }
             });
 
     connect(m_stream.get(), &QHttp2Stream::uploadFinished, this, &Http2Handler::processQueue);
@@ -535,7 +591,6 @@ HPack::HttpHeader Http2Handler::constructInitialHeaders() const
     const static QByteArray TEHeader("te");
     const static QByteArray TEValue("trailers");
     const static QByteArray GrpcServiceNameHeader("service-name");
-    const static QByteArray GrpcAcceptEncodingValue("identity,deflate,gzip");
 
     const auto &channelOptions = channel()->channelOptions();
     const auto *channel = channelPriv();
@@ -789,10 +844,28 @@ void Http2Handler::handleHeaders(const HPack::HttpHeader &headers, HeaderPhase p
         } else if (validation.requireGrpcStatus && k == GrpcStatusDetailsHeader) {
             // Allowed optional headers
             // TODO: Implement status-details - QTBUG-138362
-        } else if (phase == HeaderPhase::Initial
-                   && (k == GrpcEncodingHeader || k == GrpcAcceptEncodingHeader)) {
+        } else if (phase == HeaderPhase::Initial && k == GrpcEncodingHeader) {
             // Allowed optional headers
-            // TODO: Implement compression handling - QTBUG-129286
+            if (v == "identity"_ba)
+                continue;
+            if (!GrpcAcceptEncodingValue.contains(v)
+                || !QDecompressHelper::isSupportedEncoding(v)) {
+                finish({ StatusCode::Internal,
+                         "Server responded with an unsupported compression algorithm: %1"_L1
+                             .arg(v) });
+                return;
+            }
+            // Create and configure the decompressor for this stream.
+            m_decompressor = std::make_unique<QDecompressHelper>();
+            if (!m_decompressor->setEncoding(v)) {
+                finish({ StatusCode::Internal,
+                         "Failed to initialize decompressor for algorithm: %1"_L1.arg(v) });
+                return;
+            }
+            m_negotiatedEncoding = v;
+        } else if (phase == HeaderPhase::Initial && k == GrpcAcceptEncodingHeader) {
+            // Allowed optional headers
+            // TODO: Implement client-side (request) compression handling - QTBUG-140235
         } else if (k.startsWith(':')) {
             qCWarning(lcStream,
                       "[%p] Received unhandled HTTP/2 pseudo-header: { key: '%s', value: '%s' } "
