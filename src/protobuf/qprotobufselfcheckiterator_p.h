@@ -45,21 +45,32 @@ public:
     QProtobufSelfcheckIterator(const QProtobufSelfcheckIterator &other) = default;
     QProtobufSelfcheckIterator &operator=(const QProtobufSelfcheckIterator &other) = default;
 
-    explicit operator QByteArray::const_iterator &() { return m_it; }
     explicit operator QByteArray::const_iterator() const { return m_it; }
 
-    char operator*()
+    char operator*() const
     {
-        Q_ASSERT(isValid());
+        // The end position is valid, but there is no byte to read there.
+        Q_ASSERT(bytesLeft() > 0);
         return *m_it;
     }
 
-    bool isValid() const noexcept { return m_containerBegin <= m_it && m_it <= m_containerEnd; }
+    // The iterator is valid if no move failed and it points into the container
+    // or to its end. A valid iterator at the end can't be dereferenced, see
+    // isAtEnd(). The iterator can't be moved out of the container, so the
+    // range check is an invariant of the class.
+    bool isValid() const noexcept
+    {
+        return !m_hasFailed && m_containerBegin <= m_it && m_it <= m_containerEnd;
+    }
+    bool isAtBegin() const noexcept { return m_it == m_containerBegin; }
+    bool isAtEnd() const noexcept { return m_it == m_containerEnd; }
 
+    // A move out of the container is never done. The iterator stays where it
+    // was, a warning is printed and hasFailed() becomes true.
     QProtobufSelfcheckIterator &operator++() noexcept
     {
-        if (!isValid()) {
-            qWarning("Deserialization failed: Unexpected end of data.");
+        if (!isValid() || isAtEnd()) {
+            fail();
             return *this;
         }
         ++m_it;
@@ -75,8 +86,8 @@ public:
 
     QProtobufSelfcheckIterator &operator--() noexcept
     {
-        if (!isValid()) {
-            qWarning("Deserialization failed: Unexpected end of data.");
+        if (!isValid() || isAtBegin()) {
+            fail();
             return *this;
         }
 
@@ -91,20 +102,31 @@ public:
         return old;
     }
 
+    // A move by a count out of the container is not done: the iterator stays
+    // where it was, a warning is printed and hasFailed() becomes true. When the
+    // count comes from the input, the callers should check it against
+    // bytesLeft() first, to report the right error.
     QProtobufSelfcheckIterator &operator+=(qsizetype count) noexcept
     {
-        if (!isValid()) {
-            qWarning("Deserialization failed: Unexpected end of data.");
+        // Check the distance before moving: the pointer arithmetic outside of
+        // the container is undefined.
+        if (!isValid()
+            || count > std::distance(m_it, m_containerEnd)
+            || count < -std::distance(m_containerBegin, m_it)) {
+            fail();
             return *this;
         }
         m_it += count;
         return *this;
     }
 
+    // See operator+=().
     QProtobufSelfcheckIterator &operator-=(qsizetype count) noexcept
     {
-        if (!isValid()) {
-            qWarning("Deserialization failed: Unexpected end of data.");
+        if (!isValid()
+            || count > std::distance(m_containerBegin, m_it)
+            || count < -std::distance(m_it, m_containerEnd)) {
+            fail();
             return *this;
         }
         m_it -= count;
@@ -113,12 +135,21 @@ public:
 
     const char *data() const { return m_it; }
     qsizetype bytesLeft() const { return isValid() ? std::distance(m_it, m_containerEnd) : 0; }
+    bool hasFailed() const { return m_hasFailed; }
 
 private:
     explicit QProtobufSelfcheckIterator(QByteArrayView container)
         : m_containerBegin(container.begin()), m_containerEnd(container.end()),
-          m_it(container.begin())
+          m_it(container.begin()), m_hasFailed(false)
     {
+    }
+
+    // The iteration error: the iterator stays where it was, the failure is
+    // remembered and can be checked with hasFailed().
+    void fail() noexcept
+    {
+        m_hasFailed = true;
+        qWarning("Deserialization failed: Unexpected end of data.");
     }
 
     friend bool operator==(const QProtobufSelfcheckIterator &lhs,
@@ -151,13 +182,16 @@ private:
     friend qint64 operator-(const QProtobufSelfcheckIterator &lhs,
                             const QProtobufSelfcheckIterator &rhs) noexcept
     {
-        Q_ASSERT(lhs.m_containerBegin == rhs.m_containerBegin);
+        Q_ASSERT(lhs.m_containerBegin == rhs.m_containerBegin
+                 && lhs.m_containerEnd == rhs.m_containerEnd);
+        Q_ASSERT(lhs.isValid() && rhs.isValid());
         return lhs.m_it - rhs.m_it;
     }
 
     QByteArrayView::const_iterator m_containerBegin;
     QByteArrayView::const_iterator m_containerEnd;
     QByteArrayView::const_iterator m_it;
+    bool m_hasFailed;
 };
 
 inline QProtobufSelfcheckIterator operator+(const QProtobufSelfcheckIterator &it, qsizetype length)
