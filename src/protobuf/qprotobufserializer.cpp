@@ -559,9 +559,10 @@ qsizetype QProtobufDeserializerImpl::skipField(const QProtobufSelfcheckIterator 
 
 void QProtobufDeserializerImpl::skipVarint()
 {
-    while ((*m_it) & 0x80)
+    // Do not read at the end of the data: there is no byte to read there.
+    while (m_it.bytesLeft() > 0 && ((*m_it) & 0x80))
         ++m_it;
-    ++m_it;
+    ++m_it; // fails if the data ends before the last byte of the varint
 }
 
 void QProtobufDeserializerImpl::skipLengthDelimited()
