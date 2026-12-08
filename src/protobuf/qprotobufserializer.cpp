@@ -72,8 +72,12 @@ QT_BEGIN_NAMESPACE
     setMaximumInputSize(). It is read once per process, the first time the
     limit is needed. If you change it later, the new value is not used.
 
-    \note Set a smaller deserialization limit for data that comes from
-    untrusted sources. See \l{maximumInputSize()} for details.
+    \note To limit memory consumption when processing untrusted data,
+    set the deserialization limit according to the size of the largest
+    valid message expected by your application. Keep in mind that
+    deserialized messages generally occupy more memory than their
+    serialized representation due to the overhead of the corresponding
+    C++ objects. See \l{setMaximumInputSize()} for details.
 */
 
 using namespace Qt::StringLiterals;
@@ -790,8 +794,12 @@ quint64 QProtobufSerializer::maximumInputSize() const
     A \a size of \c{0} allows only empty input data. Values larger than
     \c{2 GiB - 1} are reduced to that value.
 
-    It is recommended to bound the size of messages received from untrusted
-    sources.
+    When deserializing data from untrusted sources, it is recommended to
+    set this limit close to the size of the largest valid message your
+    application is expected to receive. Keep in mind that deserialized
+    messages generally occupy more memory than their serialized
+    representation due to the overhead of the C++ objects that hold
+    the data.
 
     \sa maximumInputSize()
 */
