@@ -9,7 +9,7 @@
 class TestServer
 {
 public:
-    void run(qint64 latency);
+    bool run(qint64 latency);
 };
 
 #endif // TEST_SERVER_H

@@ -35,6 +35,5 @@ int main(int argc, char *argv[])
     }
 
     auto server = std::make_unique<TestServer>();
-    server->run(latency);
-    return 0;
+    return server->run(latency) ? 0 : 4;
 }

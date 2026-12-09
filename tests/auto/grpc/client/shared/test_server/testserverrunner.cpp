@@ -5,6 +5,7 @@
 
 #include <QDebug>
 #include <QFile>
+#include <QFileInfo>
 #include <QString>
 #include <QThread>
 
@@ -348,16 +349,19 @@ grpc::Status TestServiceServiceImpl::testMethodBiStreamWithDone(
     return {};
 }
 
-void TestServer::run(qint64 latency)
+bool TestServer::run(qint64 latency)
 {
     TestServiceServiceImpl service(latency);
 
     grpc::ServerBuilder builder;
 
     QString httpURI("127.0.0.1:50051");
-    builder.AddListeningPort(httpURI.toStdString(), grpc::InsecureServerCredentials());
+    int httpPort = 0;
+    builder.AddListeningPort(httpURI.toStdString(), grpc::InsecureServerCredentials(), &httpPort);
 
     QString httpsURI("127.0.0.1:50052");
+    int httpsPort = 0;
+    bool hasSslPort = false;
     if (QFile cfile(":/assets/cert.pem"); cfile.open(QFile::ReadOnly)) {
         QString cert = cfile.readAll();
 
@@ -367,30 +371,42 @@ void TestServer::run(qint64 latency)
             grpc::SslServerCredentialsOptions opts(GRPC_SSL_DONT_REQUEST_CLIENT_CERTIFICATE);
             opts.pem_key_cert_pairs.push_back({ key.toStdString(), cert.toStdString() });
 
-            builder.AddListeningPort(httpsURI.toStdString(), grpc::SslServerCredentials(opts));
+            builder.AddListeningPort(httpsURI.toStdString(), grpc::SslServerCredentials(opts),
+                                     &httpsPort);
+            hasSslPort = true;
         } else {
-            qDebug() << "Unable to open SSL key. Test lacks resources.";
+            qWarning() << "Unable to open SSL key. Test lacks resources.";
             httpsURI = "";
         }
     } else {
-        qDebug() << "Unable to open SSL cert. Test lacks resources.";
+        qWarning() << "Unable to open SSL cert. Test lacks resources.";
         httpsURI = "";
     }
 #ifndef Q_OS_WINDOWS
-    QString unixUri("unix:///tmp/qtgrpc_test.sock");
-    builder.AddListeningPort(unixUri.toStdString(), grpc::InsecureServerCredentials());
+    QString unixSocketPath("/tmp/qtgrpc_test.sock");
+    QString unixUri("unix://" + unixSocketPath);
+    int unixPort = 0;
+    builder.AddListeningPort(unixUri.toStdString(), grpc::InsecureServerCredentials(), &unixPort);
 #endif
     builder.RegisterService(&service);
 
     std::unique_ptr<grpc::Server> server(builder.BuildAndStart());
     if (!server) {
-        qDebug() << "Creating grpc::Server failed.";
-        return;
+        auto crit = qCritical().nospace().noquote();
+        crit << "Creating grpc::Server failed. httpPort(" << httpURI << ")=" << httpPort;
+        if (hasSslPort)
+            crit << " httpsPort(" << httpsURI << ")=" << httpsPort;
+#ifndef Q_OS_WINDOWS
+        crit << " unixPort(" << unixUri << ")=" << unixPort
+             << " socketExists=" << QFileInfo::exists(unixSocketPath);
+#endif
+        return false;
     }
 #ifdef Q_OS_WINDOWS
-    qDebug() << "Server listening on " << httpURI << httpsURI;
+    qInfo() << "Server listening on " << httpURI << httpsURI;
 #else
-    qDebug() << "Server listening on " << httpURI << httpsURI << "and" << unixUri;
+    qInfo() << "Server listening on " << httpURI << httpsURI << "and" << unixUri;
 #endif
     server->Wait();
+    return true;
 }

@@ -55,15 +55,16 @@ Item {
                 root.readMessage,
                 function() { testCase.done = true },
                 function(status) {
+                    console.log("bidiStream error: " + status.code + " - " + status.message)
                     root.errorCallbackCalled = true
                     testCase.done = true
                 })
             tryVerify(function() { return testCase.done },
                       testMessageLatencyWithThreshold * root.expectedNumberOfMessages + 1000,
                       "Bidirectional stream did not complete in time")
+            verify(!root.errorCallbackCalled, "bidiStream ended with error")
             compare(root.result, "streamQml11streamQml22streamQml33streamQml44")
             compare(root.times, root.expectedNumberOfMessages)
-            verify(!root.errorCallbackCalled)
         }
     }
 }
