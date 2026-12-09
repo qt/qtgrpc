@@ -47,15 +47,16 @@ Item {
                 root.readMessage,
                 function() { testCase.done = true },
                 function(status) {
+                    console.log("serverStream error: " + status.code + " - " + status.message)
                     root.errorCallbackCalled = true
                     testCase.done = true
                 })
             tryVerify(function() { return testCase.done },
                       testMessageLatencyWithThreshold * (root.expectedNumberOfMessages + 1) + 1000,
                       "Server stream did not complete in time")
+            verify(!root.errorCallbackCalled, "serverStream ended with error")
             compare(root.result, "streamQml1streamQml2streamQml3streamQml4")
             compare(root.times, expectedNumberOfMessages)
-            verify(!root.errorCallbackCalled)
         }
     }
 }

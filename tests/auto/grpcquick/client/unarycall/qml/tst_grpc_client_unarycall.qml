@@ -92,8 +92,8 @@ Item {
             tryVerify(function() { return registrationTestCase.callDone },
                       testMessageLatencyWithThreshold + 1000,
                       "testMethod call did not complete in time")
+            verify(!registrationTestCase.callErrorOccurred, "testMethod ended with error")
             verify(root.messageResponse == root.messageArg)
-            verify(!registrationTestCase.callErrorOccurred)
         }
     }
 

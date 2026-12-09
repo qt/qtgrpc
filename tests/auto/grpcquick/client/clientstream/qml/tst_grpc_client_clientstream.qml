@@ -54,15 +54,16 @@ Item {
                     testCase.done = true
                 },
                 function(status) {
+                    console.log("clientStream error: " + status.code + " - " + status.message)
                     root.errorCallbackCalled = true
                     testCase.done = true
                 })
             tryVerify(function() { return testCase.done },
                       testMessageLatencyWithThreshold * root.expectedNumberOfMessages + 1000,
                       "Client stream did not complete in time")
+            verify(!root.errorCallbackCalled, "clientStream ended with error")
             compare(root.result, "streamQml1streamQml2streamQml3streamQml4")
             compare(root.times, root.expectedNumberOfMessages)
-            verify(!root.errorCallbackCalled)
         }
     }
 

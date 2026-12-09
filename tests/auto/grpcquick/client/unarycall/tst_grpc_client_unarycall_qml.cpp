@@ -13,6 +13,8 @@ class GrpcClientUnarycallQml : public QObject
     Q_OBJECT
 
 public slots:
+    void applicationAvailable() { m_serverProcess.start(); }
+
     void qmlEngineAvailable(QQmlEngine *engine)
     {
         engine->rootContext()->setContextProperty("testMessageLatencyWithThreshold",
@@ -25,8 +27,10 @@ public slots:
         }
     }
 
+    void cleanupTestCase() { m_serverProcess.stop(); }
+
 private:
-    ServerProcRunner m_serverProcess{ TEST_GRPC_SERVER_PATH };
+    ServerProcRunner m_serverProcess{ TEST_GRPC_SERVER_PATH, /*autoStart=*/false };
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(tst_grpc_client_unarycall_qml, GrpcClientUnarycallQml)
