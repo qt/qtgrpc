@@ -66,6 +66,14 @@ QT_BEGIN_NAMESPACE
     value that is not a non-negative integer is ignored. Values larger than
     \c{2 GiB - 1} are reduced to that value.
 
+    \note To limit memory consumption when processing untrusted data,
+    set the deserialization limit with
+    the \c{QT_PROTOBUF_MAXIMUM_INPUT_SIZE} environment variable
+    according to the size of the largest valid message expected by
+    your application. Keep in mind that deserialized messages generally
+    occupy more memory than their serialized representation due to
+    the overhead of the corresponding C++ objects.
+
     \include qprotobuf-depth-limit.qdocinc depth-limit
 */
 
