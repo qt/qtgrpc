@@ -22,16 +22,16 @@ qhp.QtGrpc.subprojects = manual examples qmltypes classes
 
 qhp.QtGrpc.subprojects.qmltypes.title = QML Types
 qhp.QtGrpc.subprojects.qmltypes.indexTitle = Qt GRPC QML Types
-qhp.QtGrpc.subprojects.qmltypes.selectors = qmlclass
+qhp.QtGrpc.subprojects.qmltypes.selectors = qmltype
 qhp.QtGrpc.subprojects.qmltypes.sortPages = true
 
 qhp.QtGrpc.subprojects.examples.title = Examples
 qhp.QtGrpc.subprojects.examples.indexTitle = Qt GRPC Examples
-qhp.QtGrpc.subprojects.examples.selectors = doc:example
+qhp.QtGrpc.subprojects.examples.selectors = example
 
 qhp.QtGrpc.subprojects.classes.title      = C++ Classes
 qhp.QtGrpc.subprojects.classes.indexTitle = Qt GRPC C++ Classes
-qhp.QtGrpc.subprojects.classes.selectors  = class doc:headerfile
+qhp.QtGrpc.subprojects.classes.selectors  = class headerfile namespace
 qhp.QtGrpc.subprojects.classes.sortPages  = true
 
 qhp.QtGrpc.subprojects.manual.title = Qt GRPC

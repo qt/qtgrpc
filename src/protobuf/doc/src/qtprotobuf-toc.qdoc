@@ -14,6 +14,11 @@
         \list
             \li \l{qt_add_protobuf}
         \endlist
+    \li \l {CMake Target Properties in Qt6 Protobuf}{CMake Target Properties}
+        \list
+            \generatelist cmake-target-properties-qtprotobuf
+        \endlist
+    \li \l {Qt Protobuf Mutable Getters}
     \endlist
 
 */

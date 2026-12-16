@@ -14,6 +14,8 @@
         \list
             \li \l{qt_add_grpc}
         \endlist
+    \li \l {Qt GRPC Interceptors Overview}
+    \li \l {Qt GRPC Security Considerations}
     \endlist
 
 */

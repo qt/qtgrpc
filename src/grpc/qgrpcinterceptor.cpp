@@ -42,6 +42,7 @@ QT_BEGIN_NAMESPACE
 /*!
     \group qtgrpc-interceptors
     \title Qt GRPC Interceptors
+    \meta {toc} {nonessential}
 
     \include qtgrpc-shared.qdocinc interceptors_overview_ref
 

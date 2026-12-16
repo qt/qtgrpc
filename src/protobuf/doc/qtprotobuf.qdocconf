@@ -27,7 +27,7 @@ qhp.QtProtobuf.subprojects = manual examples qmltypes classes \
 
 qhp.QtProtobuf.subprojects.qmltypes.title = QML Types
 qhp.QtProtobuf.subprojects.qmltypes.indexTitle = Qt Protobuf QML Types
-qhp.QtProtobuf.subprojects.qmltypes.selectors = qmlclass
+qhp.QtProtobuf.subprojects.qmltypes.selectors = qmltype
 qhp.QtProtobuf.subprojects.qmltypes.sortPages = true
 
 qhp.QtProtobuf.subprojects.examples.title = Examples
@@ -36,7 +36,7 @@ qhp.QtProtobuf.subprojects.examples.selectors = example
 
 qhp.QtProtobuf.subprojects.classes.title      = C++ Classes
 qhp.QtProtobuf.subprojects.classes.indexTitle = Qt Protobuf C++ Classes
-qhp.QtProtobuf.subprojects.classes.selectors  = class doc:headerfile module:QtProtobuf
+qhp.QtProtobuf.subprojects.classes.selectors  = class headerfile module:QtProtobuf
 qhp.QtProtobuf.subprojects.classes.sortPages  = true
 
 qhp.QtProtobuf.subprojects.protobufcoreclasses.title      = Protobuf Qt Core Types C++ Classes
